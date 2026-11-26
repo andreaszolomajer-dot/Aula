@@ -5,6 +5,7 @@ import { useRoomContext, useLocalParticipant, useParticipants } from '@livekit/c
 import { useSearchParams } from 'next/navigation';
 import { useTools } from './ToolsProvider';
 import { useT } from './LangProvider';
+import { MEETING_LANGS, participantLang } from '../../lib/meetingLangs';
 
 export default function HostControls() {
   const room = useRoomContext();
@@ -114,6 +115,17 @@ export default function HostControls() {
               ))}
             </div>
           )}
+
+          <div className="hc-langs">
+            <div className="hc-sub">{t('hcLangs')}</div>
+            <div className="hc-lang-chips">
+              {MEETING_LANGS.map((l) => {
+                const n = participants.filter((p) => participantLang(p) === l.code).length;
+                if (!n) return null;
+                return <span key={l.code} className="hc-lang-chip">{l.flag} {l.code.toUpperCase()} <b>{n}</b></span>;
+              })}
+            </div>
+          </div>
 
           <button className="hc-muteall" onClick={muteAll} disabled={busy === 'all'}>🔇 {busy === 'all' ? t('hcMuting') : t('hcMuteAll')}</button>
           <p className="hc-muted" style={{ fontSize: 11.5, marginTop: -4 }}>{t('hcMuteNote')}</p>

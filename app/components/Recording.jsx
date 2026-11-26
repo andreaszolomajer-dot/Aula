@@ -14,6 +14,8 @@ export default function Recording() {
   const [seconds, setSeconds] = useState(0);
   const [downloadUrl, setDownloadUrl] = useState('');
   const [err, setErr] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  const [kind, setKind] = useState('audio'); // 'audio' | 'video'
 
   const recRef = useRef(null);
   const chunksRef = useRef([]);
@@ -23,6 +25,8 @@ export default function Recording() {
   const destRef = useRef(null);
   const addedRef = useRef(new Set());   // sid-urile deja adăugate în mix
   const subHandlerRef = useRef(null);
+  const localPubRef = useRef(null);
+  const extRef = useRef('webm');
 
   const cleanup = () => {
     streamsRef.current.forEach((s) => s.getTracks().forEach((tr) => tr.stop()));
@@ -30,6 +34,10 @@ export default function Recording() {
     if (subHandlerRef.current && room) {
       room.off(RoomEvent.TrackSubscribed, subHandlerRef.current);
       subHandlerRef.current = null;
+    }
+    if (localPubRef.current && room) {
+      room.off(RoomEvent.LocalTrackPublished, localPubRef.current);
+      localPubRef.current = null;
     }
     if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch (e) {} audioCtxRef.current = null; }
     destRef.current = null;
@@ -73,15 +81,28 @@ export default function Recording() {
     } catch (e) {}
   };
 
-  const start = async () => {
-    setErr(''); setDownloadUrl('');
+  // IMPORTANT pentru calitatea sunetului la invitați:
+  // înregistrarea rulează pe calculatorul gazdei. Dacă îl încărcăm prea tare (video VP9,
+  // 24 cadre/s, rezoluție mare), calculatorul nu mai face față și vocea trimisă invitaților
+  // începe să scârțâie. De aceea: „doar sunet” e implicit, iar varianta video e mult mai ușoară
+  // (VP8, 12 cadre/s, maxim 1280×720, bitrate mic) și nu mai deschidem un al doilea microfon.
+  const start = async (what = 'audio') => {
+    setErr(''); setDownloadUrl(''); setChoosing(false); setKind(what);
     try {
-      // Video: ecranul (prezentare / galerie). Sunetul NU-l luăm de aici.
-      const display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 24 }, audio: false });
+      let display = null;
+      if (what === 'video') {
+        display = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 12, max: 15 }, width: { max: 1280 }, height: { max: 720 } },
+          audio: false,
+          preferCurrentTab: true,
+          selfBrowserSurface: 'include',
+        });
+      }
 
       const AC = window.AudioContext || window.webkitAudioContext;
+      // fără rată impusă (evităm reeșantionarea) și cu latență „relaxată” = mai puțin procesor
       let ctx;
-      try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
+      try { ctx = new AC({ latencyHint: 'playback' }); } catch (e) { ctx = new AC(); }
       audioCtxRef.current = ctx;
       const dest = ctx.createMediaStreamDestination();
       destRef.current = dest;
@@ -95,6 +116,10 @@ export default function Recording() {
       };
       subHandlerRef.current = onSub;
       room?.on(RoomEvent.TrackSubscribed, onSub);
+      // microfonul meu pornit DUPĂ ce a început înregistrarea
+      const onLocalPub = (pub) => { if (pub?.kind === 'audio' && pub.track?.mediaStreamTrack) addTrack(pub.track.mediaStreamTrack, pub.trackSid, 1.0); };
+      localPubRef.current = onLocalPub;
+      room?.on(RoomEvent.LocalTrackPublished, onLocalPub);
 
       // 3) plasă de siguranță: dacă nu s-a prins nicio pistă (ex. microfon nepublicat),
       //    deschidem microfonul direct ca să existe măcar vocea ta.
@@ -109,25 +134,33 @@ export default function Recording() {
       }
 
       const mixedAudio = dest.stream.getAudioTracks()[0];
-      const tracks = [display.getVideoTracks()[0]];
+      const tracks = [];
+      if (display) tracks.push(display.getVideoTracks()[0]);
       if (mixedAudio) tracks.push(mixedAudio);
       const combined = new MediaStream(tracks);
       streamsRef.current = [display, micStream].filter(Boolean);
 
       const pick = (m) => (MediaRecorder.isTypeSupported(m) ? m : null);
-      const mime = pick('video/webm;codecs=vp9,opus') || pick('video/webm;codecs=vp8,opus') || pick('video/webm') || '';
+      const mime = display
+        ? pick('video/webm;codecs=vp8,opus') || pick('video/webm') || pick('video/mp4') || ''
+        : pick('audio/webm;codecs=opus') || pick('audio/webm') || pick('audio/mp4') || '';
+      const opts = display
+        ? { audioBitsPerSecond: 96000, videoBitsPerSecond: 900000 }
+        : { audioBitsPerSecond: 96000 };
       let rec;
       try {
-        rec = new MediaRecorder(combined, { mimeType: mime, audioBitsPerSecond: 128000, videoBitsPerSecond: 2500000 });
+        rec = new MediaRecorder(combined, mime ? { mimeType: mime, ...opts } : opts);
       } catch (e) {
         rec = new MediaRecorder(combined, mime ? { mimeType: mime } : undefined);
       }
+      const blobType = mime.split(';')[0] || (display ? 'video/webm' : 'audio/webm');
+      extRef.current = blobType.endsWith('mp4') ? (display ? 'mp4' : 'm4a') : 'webm';
       chunksRef.current = [];
       rec.ondataavailable = (e) => { if (e.data && e.data.size) chunksRef.current.push(e.data); };
-      rec.onstop = () => { setDownloadUrl(URL.createObjectURL(new Blob(chunksRef.current, { type: 'video/webm' }))); cleanup(); };
-      rec.start(1000);
+      rec.onstop = () => { setDownloadUrl(URL.createObjectURL(new Blob(chunksRef.current, { type: blobType }))); cleanup(); };
+      rec.start(4000); // bucăți mai rare = mai puțină muncă pentru calculator
       recRef.current = rec;
-      display.getVideoTracks()[0].addEventListener('ended', stop);
+      if (display) display.getVideoTracks()[0].addEventListener('ended', stop);
       setRecording(true); setSeconds(0);
       timerRef.current = setInterval(() => setSeconds((s) => s + 1), 1000);
     } catch (e) {
@@ -140,7 +173,7 @@ export default function Recording() {
   // Pornit din dock
   useEffect(() => {
     if (activeTool === 'inregistrare' && !recording) {
-      start();
+      setChoosing(true);
       setActiveTool(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,15 +183,25 @@ export default function Recording() {
 
   const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
-  if (!recording && !downloadUrl && !err) return null;
+  if (!recording && !downloadUrl && !err && !choosing) return null;
+
+  const ext = extRef.current;
 
   return (
     <div className="rec-control">
+      {choosing && !recording && (
+        <div className="rec-choose">
+          <b>{t('recChoose')}</b>
+          <button onClick={() => start('audio')}>{t('recAudio')}<small>{t('recAudioHint')}</small></button>
+          <button onClick={() => start('video')}>{t('recVideo')}<small>{t('recVideoHint')}</small></button>
+          <button className="rec-cancel" onClick={() => setChoosing(false)}>{t('recCancel')}</button>
+        </div>
+      )}
       {recording && (
         <button className="rec-btn on" onClick={stop}><span className="rec-dot" /> {fmt(seconds)} · {t('recStop')}</button>
       )}
       {downloadUrl && !recording && (
-        <a className="rec-download" href={downloadUrl} download={`aula-inregistrare-${Date.now()}.webm`} onClick={() => setTimeout(() => setDownloadUrl(''), 1500)}>{t('recDownload')}</a>
+        <a className="rec-download" href={downloadUrl} download={`aula-${kind === 'video' ? 'video' : 'audio'}-${Date.now()}.${ext}`} onClick={() => setTimeout(() => setDownloadUrl(''), 1500)}>{t('recDownload')}</a>
       )}
       {err && <div className="rec-err">{err}</div>}
     </div>

@@ -1,6 +1,7 @@
 import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { NextResponse } from 'next/server';
 import { getSupabase } from '../../../lib/supabase';
+import { isMeetingLang } from '../../../lib/meetingLangs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,8 @@ export async function GET(req) {
   const room = req.nextUrl.searchParams.get('room');
   const username = req.nextUrl.searchParams.get('username');
   const hostKey = req.nextUrl.searchParams.get('host') || '';
+  const langParam = (req.nextUrl.searchParams.get('lang') || '').toLowerCase();
+  const lang = isMeetingLang(langParam) ? langParam : '';
   const identity = req.nextUrl.searchParams.get('identity') || `${username || 'user'}-${Math.random().toString(36).slice(2, 7)}`;
 
   if (!room || !username) return NextResponse.json({ error: 'Lipsesc parametrii "room" sau "username".' }, { status: 400 });
@@ -80,7 +83,12 @@ export async function GET(req) {
   }
 
   const canPublish = isHost || !webinar;
-  const at = new AccessToken(apiKey, apiSecret, { identity, name: username });
+  // Numele afișat poartă și limba („Maria · HU”), ca să se vadă pe fiecare pătrățel,
+  // în chat și în subtitrare, chiar dacă omul nu își pornește camera.
+  const cleanName = String(username).trim().slice(0, 40);
+  const displayName = lang ? `${cleanName} · ${lang.toUpperCase()}` : cleanName;
+  const metadata = JSON.stringify({ lang, host: isHost, name: cleanName });
+  const at = new AccessToken(apiKey, apiSecret, { identity, name: displayName, metadata });
   at.addGrant({ roomJoin: true, room, canPublish, canSubscribe: true, canPublishData: true });
   const token = await at.toJwt();
 

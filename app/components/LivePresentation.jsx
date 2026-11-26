@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useRoomContext, useLocalParticipant } from '@livekit/components-react';
+import { useRoomContext, useLocalParticipant, useChat } from '@livekit/components-react';
 import { RoomEvent } from 'livekit-client';
 import { THEMES, SlideView } from './SlideView';
 import PdfSlide from './PdfSlide';
@@ -12,9 +12,47 @@ import { useT } from './LangProvider';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+// ---- Locul unde ai rămas în fiecare prezentare (salvat în browserul tău) ----
+const PROGRESS_KEY = 'aula-pres-progress';
+function readProgress(key) {
+  if (!key) return 0;
+  try {
+    const all = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+    return Number(all[key]?.pos) || 0;
+  } catch (e) { return 0; }
+}
+function writeProgress(key, pos) {
+  if (!key) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+    all[key] = { pos, at: Date.now() };
+    // păstrăm doar ultimele 40 de prezentări
+    const keys = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));
+    keys.slice(40).forEach((k) => delete all[k]);
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(all));
+  } catch (e) {}
+}
+
+// Nu schimbăm slide-ul când omul scrie în chat sau în alt câmp.
+const isTyping = (el) => {
+  if (!el) return false;
+  const tag = (el.tagName || '').toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+};
+
+// Deschide panoul de chat din bara LiveKit (dacă e închis).
+function openLkChat() {
+  try {
+    const chat = document.querySelector('.lk-chat');
+    const visible = chat && getComputedStyle(chat).display !== 'none';
+    if (!visible) document.querySelector('.lk-chat-toggle')?.click();
+  } catch (e) {}
+}
+
 export default function LivePresentation() {
   const room = useRoomContext();
-  const { localParticipant } = useLocalParticipant();
+  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+  const { chatMessages } = useChat();
   const { activeTool, setActiveTool } = useTools();
   const { t } = useT();
   const username = localParticipant?.name || 'Prezentator';
@@ -24,9 +62,10 @@ export default function LivePresentation() {
   const [role, setRole] = useState('none'); // 'presenter' | 'viewer' | 'none'
   const [mode, setMode] = useState('deck'); // 'deck' | 'pdf'
   const [presenterName, setPresenterName] = useState('');
-  const [hidden, setHidden] = useState(false);
+  const [view, setView] = useState('full'); // 'full' | 'mini' | 'hidden'
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState('');
+  const [resumed, setResumed] = useState(0);
 
   // deck mode
   const [deck, setDeck] = useState(null);
@@ -36,7 +75,13 @@ export default function LivePresentation() {
   const [pdfPage, setPdfPage] = useState(1);
   const [pdfPages, setPdfPages] = useState(1);
 
+  // chat în timpul prezentării
+  const [toasts, setToasts] = useState([]);
+  const [unread, setUnread] = useState(0);
+  const seenChat = useRef(0);
+
   const fileRef = useRef(null);
+  const progressKeyRef = useRef('');
 
   const roleRef = useRef(role);
   const modeRef = useRef(mode);
@@ -45,6 +90,7 @@ export default function LivePresentation() {
   const pdfUrlRef = useRef(pdfUrl);
   const pdfPageRef = useRef(pdfPage);
   const pdfPagesRef = useRef(pdfPages);
+  const viewRef = useRef(view);
   roleRef.current = role;
   modeRef.current = mode;
   deckRef.current = deck;
@@ -52,6 +98,7 @@ export default function LivePresentation() {
   pdfUrlRef.current = pdfUrl;
   pdfPageRef.current = pdfPage;
   pdfPagesRef.current = pdfPages;
+  viewRef.current = view;
 
   const broadcast = useCallback(
     (state) => {
@@ -87,9 +134,9 @@ export default function LivePresentation() {
         return;
       }
       if (data.presenting) {
+        if (roleRef.current !== 'viewer') setView('full'); // o prezentare nouă pornește mare
         setRole('viewer');
         setPresenterName(data.by || '');
-        setHidden(false);
         if (data.mode === 'pdf') {
           setMode('pdf');
           setPdfUrl(data.url || '');
@@ -112,9 +159,32 @@ export default function LivePresentation() {
   // ---- Presenter heartbeat ----
   useEffect(() => {
     if (role !== 'presenter') return;
-    const t = setInterval(sendCurrent, 4000);
-    return () => clearInterval(t);
+    const id = setInterval(sendCurrent, 4000);
+    return () => clearInterval(id);
   }, [role, sendCurrent]);
+
+  // ---- Mesaje de chat cât timp prezentarea acoperă ecranul ----
+  const live =
+    (role === 'presenter' || role === 'viewer') &&
+    (mode === 'pdf' ? !!pdfUrl : !!deck?.slides?.[index]);
+  const covering = live && view === 'full';
+
+  useEffect(() => {
+    const myId = localParticipant?.identity;
+    const fresh = chatMessages.slice(seenChat.current).filter((m) => m.from?.identity !== myId);
+    seenChat.current = chatMessages.length;
+    if (!fresh.length || !covering) return;
+    setUnread((u) => u + fresh.length);
+    const items = fresh.map((m) => ({
+      id: m.id || `${m.timestamp}-${Math.random()}`,
+      from: m.from?.name || m.from?.identity || '…',
+      text: m.message,
+    }));
+    setToasts((cur) => [...cur, ...items].slice(-4));
+    items.forEach((it) => setTimeout(() => setToasts((cur) => cur.filter((x) => x.id !== it.id)), 12000));
+  }, [chatMessages, covering, localParticipant]);
+
+  useEffect(() => { if (!covering) { setUnread(0); setToasts([]); } }, [covering]);
 
   const openPicker = async () => {
     setErr('');
@@ -126,17 +196,29 @@ export default function LivePresentation() {
     } catch (e) {}
   };
 
+  const showResumeNote = (pos) => {
+    if (pos > 1) {
+      setResumed(pos);
+      setTimeout(() => setResumed(0), 10000);
+    } else setResumed(0);
+  };
+
   const startDeck = async (id) => {
     try {
       const r = await authedFetch(`/api/presentations?id=${id}`);
       const d = await r.json();
       const dk = d.item?.data;
       if (dk?.slides?.length) {
+        const key = `deck:${id}`;
+        progressKeyRef.current = key;
+        const saved = readProgress(key); // 1-based
+        const start = Math.min(Math.max(0, saved - 1), dk.slides.length - 1);
         setMode('deck'); modeRef.current = 'deck';
         setDeck(dk); deckRef.current = dk;
-        setIndex(0); indexRef.current = 0;
-        setRole('presenter'); setPicker(false);
-        broadcast({ presenting: true, mode: 'deck', deck: dk, index: 0, by: username });
+        setIndex(start); indexRef.current = start;
+        setRole('presenter'); setPicker(false); setView('full');
+        showResumeNote(start + 1);
+        broadcast({ presenting: true, mode: 'deck', deck: dk, index: start, by: username });
       }
     } catch (e) {}
   };
@@ -152,11 +234,17 @@ export default function LivePresentation() {
       const r = await fetch('/api/upload-pdf', { method: 'POST', body: fd });
       const d = await r.json();
       if (d.url) {
+        // Același fișier (nume + mărime) => reluăm de la pagina unde ai rămas data trecută.
+        const key = `pdf:${file.name}:${file.size}`;
+        progressKeyRef.current = key;
+        const start = Math.max(1, readProgress(key));
         setMode('pdf'); modeRef.current = 'pdf';
         setPdfUrl(d.url); pdfUrlRef.current = d.url;
-        setPdfPage(1); pdfPageRef.current = 1;
-        setRole('presenter'); setPicker(false);
-        broadcast({ presenting: true, mode: 'pdf', url: d.url, page: 1, by: username });
+        setPdfPage(start); pdfPageRef.current = start;
+        setPdfPages(start); pdfPagesRef.current = start; // se corectează când se citește PDF-ul
+        setRole('presenter'); setPicker(false); setView('full');
+        showResumeNote(start);
+        broadcast({ presenting: true, mode: 'pdf', url: d.url, page: start, by: username });
       } else {
         setErr(d.error || t('lpFail'));
       }
@@ -170,8 +258,9 @@ export default function LivePresentation() {
   const navDeck = useCallback(
     (dir) => {
       const len = deckRef.current?.slides?.length || 1;
-      const ni = Math.min(Math.max(0, indexRef.current + dir), len - 1);
+      const ni = dir === 'start' ? 0 : Math.min(Math.max(0, indexRef.current + dir), len - 1);
       indexRef.current = ni; setIndex(ni);
+      writeProgress(progressKeyRef.current, ni + 1);
       broadcast({ presenting: true, mode: 'deck', deck: deckRef.current, index: ni, by: username });
     },
     [broadcast, username]
@@ -180,8 +269,9 @@ export default function LivePresentation() {
   const navPdf = useCallback(
     (dir) => {
       const total = pdfPagesRef.current || 1;
-      const np = Math.min(Math.max(1, pdfPageRef.current + dir), total);
+      const np = dir === 'start' ? 1 : Math.min(Math.max(1, pdfPageRef.current + dir), total);
       pdfPageRef.current = np; setPdfPage(np);
+      writeProgress(progressKeyRef.current, np);
       broadcast({ presenting: true, mode: 'pdf', url: pdfUrlRef.current, page: np, by: username });
     },
     [broadcast, username]
@@ -190,42 +280,58 @@ export default function LivePresentation() {
   const nav = useCallback((dir) => (modeRef.current === 'pdf' ? navPdf(dir) : navDeck(dir)), [navPdf, navDeck]);
 
   const stop = useCallback(() => {
+    // locul curent e deja salvat la fiecare schimbare de slide
     broadcast({ presenting: false });
     setRole('none');
     setDeck(null);
     setPdfUrl('');
+    setResumed(0);
   }, [broadcast]);
 
-  // ---- Presenter keyboard ----
+  const askStop = () => { if (confirm(t('lpStopConfirm'))) stop(); };
+
+  const toggleMic = async () => {
+    try { await localParticipant?.setMicrophoneEnabled(!isMicrophoneEnabled); } catch (e) {}
+  };
+
+  const minimize = () => setView('mini');
+  const maximize = () => setView('full');
+  const goToChat = () => { setView('mini'); setTimeout(openLkChat, 50); };
+
+  // ---- Tastatură prezentator ----
   useEffect(() => {
     if (role !== 'presenter') return;
     const onKey = (e) => {
-      if (e.key === 'ArrowRight' || e.key === ' ') nav(1);
-      if (e.key === 'ArrowLeft') nav(-1);
-      if (e.key === 'Escape') stop();
+      if (isTyping(e.target)) return; // scrii în chat: nu schimbăm slide-ul
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && viewRef.current === 'full')) { e.preventDefault(); nav(1); }
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); nav(-1); }
+      // Escape nu mai oprește prezentarea: doar o micșorează / o mărește.
+      if (e.key === 'Escape') setView((v) => (v === 'full' ? 'mini' : 'full'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [role, nav, stop]);
+  }, [role, nav]);
 
   useEffect(() => {
-    if (activeTool === 'prezinta' && role === 'none') {
-      openPicker();
+    if (activeTool === 'prezinta') {
+      if (role === 'none') openPicker();
+      else setView('full'); // prezentare deja pornită: o readucem pe ecran
       setActiveTool(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTool]);
 
-  const onPdfPages = useCallback((n) => setPdfPages(n), []);
+  const onPdfPages = useCallback((n) => {
+    setPdfPages(n); pdfPagesRef.current = n;
+    if (pdfPageRef.current > n) { pdfPageRef.current = n; setPdfPage(n); }
+  }, []);
 
   const theme = deck ? THEMES[deck.theme] || THEMES[0] : THEMES[0];
   const deckSlide = deck?.slides?.[index];
-  const live =
-    (role === 'presenter' || role === 'viewer') &&
-    (mode === 'pdf' ? !!pdfUrl : !!deckSlide);
 
   const total = mode === 'pdf' ? pdfPages : deck?.slides?.length || 1;
   const pos = mode === 'pdf' ? pdfPage : index + 1;
+  const mini = view === 'mini';
 
   return (
     <>
@@ -257,22 +363,23 @@ export default function LivePresentation() {
               </button>
             ))}
             <button className="lp-cancel" onClick={() => setPicker(false)}>
-              Anulează
+              {t('recCancel')}
             </button>
           </div>
         </div>
       )}
 
-      {live && role === 'viewer' && hidden && (
-        <button className="lp-trigger" onClick={() => setHidden(false)}>
-          📽 Arată prezentarea
+      {live && view === 'hidden' && (
+        <button className="lp-trigger" onClick={maximize}>
+          {t('lpShow')}
         </button>
       )}
 
-      {live && !(role === 'viewer' && hidden) && (
-        <div className="lp-stage">
+      {live && view !== 'hidden' && (
+        <div className={`lp-stage ${mini ? 'mini' : ''}`}>
           <div
             className="lp-slide"
+            onDoubleClick={mini ? maximize : undefined}
             style={mode === 'pdf' ? { background: '#000' } : { background: theme.bg, color: theme.text }}
           >
             {mode === 'pdf' ? (
@@ -281,22 +388,55 @@ export default function LivePresentation() {
               <SlideView slide={deckSlide} theme={theme} />
             )}
           </div>
+
           <div className="lp-bar">
             {role === 'presenter' ? (
               <>
-                <button onClick={() => nav(-1)}>‹</button>
+                <button onClick={() => nav(-1)} aria-label="Înapoi">‹</button>
                 <span>{pos} / {total}</span>
-                <button onClick={() => nav(1)}>›</button>
-                <button className="lp-stop" onClick={stop}>{t('lpStop')}</button>
+                <button onClick={() => nav(1)} aria-label="Înainte">›</button>
+                <button className={`lp-mic ${isMicrophoneEnabled ? 'on' : 'off'}`} onClick={toggleMic}>
+                  {isMicrophoneEnabled ? t('lpMicOn') : t('lpMicOff')}
+                </button>
+                {!mini && (
+                  <button className="lp-chatbtn" onClick={goToChat}>
+                    {t('lpChat')}{unread ? <b className="lp-badge">{unread}</b> : null}
+                  </button>
+                )}
+                <button className="lp-size" onClick={mini ? maximize : minimize}>{mini ? t('lpMaximize') : t('lpMinimize')}</button>
+                <button className="lp-stop" onClick={askStop}>{t('lpStop')}</button>
               </>
             ) : (
               <>
-                <span className="lp-live">● LIVE · {presenterName}</span>
+                {!mini && <span className="lp-live">● LIVE · {presenterName}</span>}
                 <span>{pos} / {total}</span>
-                <button onClick={() => setHidden(true)}>Ascunde</button>
+                {!mini && (
+                  <button className="lp-chatbtn" onClick={goToChat}>
+                    {t('lpChat')}{unread ? <b className="lp-badge">{unread}</b> : null}
+                  </button>
+                )}
+                <button className="lp-size" onClick={mini ? maximize : minimize}>{mini ? t('lpMaximize') : t('lpMinimize')}</button>
+                <button className="lp-size" onClick={() => setView('hidden')}>{t('lpHide')}</button>
               </>
             )}
           </div>
+
+          {resumed > 0 && role === 'presenter' && !mini && (
+            <div className="lp-resume">
+              {t('lpResumed')} {resumed}
+              <button onClick={() => { nav('start'); setResumed(0); }}>{t('lpFromStart')}</button>
+            </div>
+          )}
+
+          {covering && toasts.length > 0 && (
+            <div className="lp-toasts">
+              {toasts.map((m) => (
+                <button key={m.id} className="lp-toast" onClick={goToChat}>
+                  <b>{m.from}</b> {m.text}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </>

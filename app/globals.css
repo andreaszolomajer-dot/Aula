@@ -857,3 +857,124 @@ body.bg-image-active .lk-participant-tile.lk-local-participant video {
 /* Buton link invitați în panoul de gazdă */
 .hc-invite { background: var(--accent); color: #fff; border: none; border-radius: 9px; padding: 9px 11px; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .hc-invite:hover { background: #7d84ff; }
+
+/* ================= Îmbunătățiri noiembrie 2026 ================= */
+
+/* ---------- Ecran de intrare: nume + limbă obligatorii ---------- */
+.prejoin { max-width: 440px; }
+.pj-title { font-family: 'Space Grotesk', sans-serif; font-size: 22px; margin-bottom: 6px; }
+.pj-text { color: var(--muted); font-size: 13.5px; line-height: 1.45; margin-bottom: 6px; }
+.pj-host { background: var(--accent-soft); color: var(--accent); border-radius: 10px; padding: 8px 12px; font-size: 13px; font-weight: 600; margin: 6px 0; }
+.card input.pj-bad { border-color: #F2555A; }
+.pj-err { color: #F5A742; font-size: 12px; display: block; margin-top: 4px; }
+.pj-langs { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-top: 6px; }
+.card .pj-lang {
+  margin: 0; padding: 10px 8px; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); font-weight: 500; font-size: 14px;
+}
+.card .pj-lang:hover { background: var(--surface-2); border-color: var(--accent); }
+.card .pj-lang.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 700; }
+.pj-lang span { font-size: 17px; margin-right: 4px; }
+.pj-phone { color: var(--muted); font-size: 12px; margin-top: 12px; line-height: 1.4; }
+
+/* ---------- Telefon: buton pentru deblocarea sunetului ---------- */
+[data-lk-theme] .lk-start-audio-button {
+  position: fixed !important; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  z-index: 300; padding: 18px 26px !important; font-size: 17px !important; font-weight: 700;
+  border-radius: 16px !important; background: var(--mint) !important; color: #06231c !important;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.6); max-width: 90vw;
+}
+
+/* ---------- Microfon închis: mereu vizibil, și peste prezentare ---------- */
+.mic-watch {
+  position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 97;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+  background: rgba(60,14,18,0.95); border: 1px solid #F2555A; color: #fff;
+  border-radius: 99px; padding: 7px 8px 7px 16px; font-size: 13.5px; font-weight: 600;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.45); max-width: 94vw;
+}
+.mic-watch button {
+  background: #F2555A; color: #fff; border: none; border-radius: 99px; padding: 6px 14px;
+  font-family: inherit; font-weight: 700; font-size: 13px; cursor: pointer;
+}
+.mic-watch small { flex-basis: 100%; text-align: center; font-weight: 400; font-size: 12px; opacity: 0.9; padding: 0 8px 4px; }
+.mic-watch.flash { border-radius: 16px; animation: micPulse 1.2s ease-in-out 3; }
+@keyframes micPulse { 50% { box-shadow: 0 0 0 6px rgba(242,85,90,0.35); } }
+
+/* ---------- Prezentare: micșorare, chat, microfon, reluare ---------- */
+.lp-bar { flex-wrap: wrap; justify-content: center; max-width: 96vw; row-gap: 6px; }
+.lp-bar .lp-size, .lp-bar .lp-chatbtn, .lp-bar .lp-mic {
+  font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 99px;
+  border: 1px solid var(--border); position: relative;
+}
+.lp-bar .lp-mic.on { color: var(--mint); border-color: rgba(74,214,181,0.5); }
+.lp-bar .lp-mic.off { color: #fff; background: #F2555A; border-color: #F2555A; }
+.lp-badge {
+  display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 99px;
+  background: #F2555A; color: #fff; font-size: 11px; line-height: 18px; text-align: center;
+}
+.lp-resume {
+  position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 92;
+  background: rgba(20,26,38,0.95); border: 1px solid var(--border); border-radius: 12px;
+  padding: 8px 10px 8px 14px; font-size: 13px; display: flex; gap: 10px; align-items: center;
+}
+.lp-resume button {
+  background: var(--accent-soft); color: var(--accent); border: none; border-radius: 99px;
+  padding: 5px 12px; font-family: inherit; font-weight: 600; cursor: pointer;
+}
+.lp-toasts {
+  position: fixed; right: 18px; top: 110px; z-index: 93; width: min(340px, 86vw);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.lp-toast {
+  text-align: left; background: rgba(20,26,38,0.97); color: var(--text); border: 1px solid var(--accent);
+  border-radius: 12px; padding: 10px 12px; font-family: inherit; font-size: 13.5px; line-height: 1.35;
+  cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,0.4); animation: toastIn .25s ease-out;
+}
+.lp-toast b { color: var(--mint); display: block; font-size: 12px; margin-bottom: 2px; }
+@keyframes toastIn { from { opacity: 0; transform: translateX(20px); } }
+
+/* Prezentarea micșorată: fereastră mică în colț, conferința și chatul rămân la vedere */
+.lp-stage.mini {
+  inset: auto; right: 16px; bottom: 96px; width: 340px; z-index: 49;
+  background: rgba(11,15,23,0.96); border: 1px solid var(--border); border-radius: 14px;
+  padding: 8px; display: flex; flex-direction: column; gap: 8px;
+  box-shadow: 0 18px 50px rgba(0,0,0,0.55);
+}
+.lp-stage.mini .lp-slide { width: 100%; border-radius: 8px; box-shadow: none; cursor: zoom-in; }
+.lp-stage.mini .lp-slide .sv { font-size: 5.1px; }
+.lp-stage.mini .lp-bar {
+  position: static; transform: none; padding: 4px 6px; gap: 6px; border-radius: 10px; max-width: none;
+}
+.lp-stage.mini .lp-bar button { font-size: 15px; }
+.lp-stage.mini .lp-bar .lp-size, .lp-stage.mini .lp-bar .lp-mic, .lp-stage.mini .lp-bar .lp-stop { font-size: 11.5px; padding: 3px 8px; }
+/* când e deschis chatul LiveKit (în dreapta), mutăm fereastra mică în stânga lui */
+.lk-video-conference:has(.lk-chat[style*="grid"]) ~ .lp-stage.mini { right: calc(16px + clamp(200px, 55ch, 60ch)); }
+
+@media (max-width: 720px) {
+  .lp-stage.mini { width: 62vw; right: 8px; bottom: 84px; }
+  .lp-stage.mini .lp-slide .sv { font-size: 0.95vw; }
+  .lk-video-conference:has(.lk-chat[style*="grid"]) ~ .lp-stage.mini { right: 8px; bottom: 50vh; }
+  .mic-watch { top: 54px; font-size: 12.5px; }
+  .lp-toasts { top: 70px; right: 8px; }
+}
+
+/* ---------- Panou gazdă: limbile participanților ---------- */
+.hc-langs { margin: 6px 0 10px; }
+.hc-lang-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.hc-lang-chip { background: var(--surface-2); border: 1px solid var(--border); border-radius: 99px; padding: 4px 10px; font-size: 12.5px; }
+.hc-lang-chip b { color: var(--mint); margin-left: 3px; }
+
+/* ---------- Înregistrare: alegere sunet / video ---------- */
+.rec-choose {
+  background: rgba(11,15,23,0.97); border: 1px solid var(--border); border-radius: 14px; padding: 12px;
+  width: 270px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 14px 40px rgba(0,0,0,0.5);
+}
+.rec-choose b { font-family: 'Space Grotesk', sans-serif; font-size: 14px; }
+.rec-choose button {
+  text-align: left; background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 10px; padding: 9px 11px; font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.rec-choose button:hover { border-color: var(--accent); }
+.rec-choose small { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.rec-choose .rec-cancel { background: none; border: none; color: var(--muted); text-align: center; font-weight: 500; }

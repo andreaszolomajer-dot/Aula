@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRoomContext } from '@livekit/components-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useTools } from './ToolsProvider';
 import { useT } from './LangProvider';
 
 export default function BreakoutRooms() {
   const room = useRoomContext();
   const router = useRouter();
+  const search = useSearchParams();
   const { activeTool, setActiveTool } = useTools();
   const { t } = useT();
   const open = activeTool === 'camere';
@@ -24,7 +25,13 @@ export default function BreakoutRooms() {
   const [name, setName] = useState('');
   const joinedAt = useRef(Date.now());
 
-  const goTo = (target) => router.push(`/room/${encodeURIComponent(target)}?username=${encodeURIComponent(username)}`);
+  const goTo = (target) => {
+    // Păstrăm numele curat și limba aleasă la intrare (fără eticheta „· HU”).
+    const q = new URLSearchParams();
+    q.set('username', search?.get('username') || username.split(' · ')[0]);
+    if (search?.get('lang')) q.set('lang', search.get('lang'));
+    router.push(`/room/${encodeURIComponent(target)}?${q.toString()}`);
+  };
 
   const load = useCallback(async () => {
     if (!main) return;

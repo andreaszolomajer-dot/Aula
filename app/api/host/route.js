@@ -89,12 +89,17 @@ export async function POST(req) {
 
   const svc = svcClient();
   if (!svc) return NextResponse.json({ error: 'LiveKit neconfigurat.' }, { status: 400 });
-  const protectedIds = [host.host_identity, ...(host.cohosts || [])];
+  // Nu închidem niciodată microfonul celui care apasă butonul, al gazdei sau al co-gazdelor.
+  const protectedIds = [identity, host.host_identity, ...(host.cohosts || [])].filter(Boolean);
+  const isProtected = (p) => {
+    if (protectedIds.includes(p.identity)) return true;
+    try { return !!JSON.parse(p.metadata || '{}').host; } catch (e) { return false; }
+  };
   try {
     if (action === 'muteAll') {
       const parts = await svc.listParticipants(room);
       for (const p of parts) {
-        if (protectedIds.includes(p.identity)) continue; // nu muta gazda/co-gazdele
+        if (isProtected(p)) continue; // nu muta gazda/co-gazdele
         for (const t of p.tracks || []) if (isAudio(t) && !t.muted) { try { await svc.mutePublishedTrack(room, p.identity, t.sid, true); } catch (e) {} }
       }
       return NextResponse.json({ ok: true });

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent } from 'livekit-client';
+import { useSearchParams } from 'next/navigation';
 import { useTools } from './ToolsProvider';
 import { useT } from './LangProvider';
 
@@ -35,8 +36,11 @@ export default function Captions() {
   const barOpen = activeTool === 'subtitrare';
 
   const [on, setOn] = useState(false);
-  const [myLang, setMyLang] = useState('ro');
-  const [showLang, setShowLang] = useState('ro');
+  const search = useSearchParams();
+  // Pornim cu limba aleasă la intrarea în ședință (o poți schimba oricând din bară).
+  const joinLang = (() => { const l = search?.get('lang'); return LANGS.some((x) => x.code === l) ? l : 'ro'; })();
+  const [myLang, setMyLang] = useState(joinLang);
+  const [showLang, setShowLang] = useState(joinLang);
   const [caption, setCaption] = useState(null);
   const [error, setError] = useState('');
   const [noteCount, setNoteCount] = useState(0);
