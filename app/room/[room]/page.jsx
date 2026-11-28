@@ -48,9 +48,10 @@ function unlockAudio() {
 }
 
 function PreJoin({ initialName, initialLang, isHostLink, onJoin }) {
-  const { t } = useT();
+  const { t, lang: uiLang } = useT();
   const [name, setName] = useState(initialName);
-  const [lang, setLangSel] = useState(initialLang);
+  // Limba vine deja aleasă (cea a interfeței), ca nimeni să nu rămână blocat la intrare.
+  const [lang, setLangSel] = useState(isMeetingLang(initialLang) ? initialLang : (isMeetingLang(uiLang) ? uiLang : 'ro'));
   const [touched, setTouched] = useState(false);
   const ok = validName(name) && isMeetingLang(lang);
 
@@ -96,7 +97,7 @@ function PreJoin({ initialName, initialLang, isHostLink, onJoin }) {
         </div>
         {touched && !isMeetingLang(lang) && <small className="pj-err">{t('pjChoose')}</small>}
 
-        <button type="submit" disabled={!ok}>{t('pjJoin')}</button>
+        <button type="submit">{t('pjJoin')}</button>
         <p className="pj-phone">📱 {t('pjPhone')}</p>
       </form>
     </div>
